@@ -1,0 +1,63 @@
+# Docker Compose for running the benchmark backends on a GPU server.
+#
+# Usage:
+#   # Start Ollama (supports multiple models, lower throughput)
+#   docker compose up -d ollama
+#
+#   # Start vLLM with a specific model (one model, higher throughput)
+#   MODEL=meta-llama/Llama-3.1-8B-Instruct docker compose up -d vllm
+#
+#   # Switch vLLM to a different model
+#   docker compose down vllm
+#   MODEL=mistralai/Mistral-7B-Instruct-v0.3 docker compose up -d vllm
+#
+# Note: Ollama and vLLM can run simultaneously if you have enough GPU memory,
+# but for benchmarking you typically want only one active to avoid contention.
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: graphrag-bench-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    environment:
+      - OLLAMA_NUM_PARALLEL=${OLLAMA_NUM_PARALLEL:-4}
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KEEP_ALIVE=10m
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  vllm:
+    image: vllm/vllm-openai:latest
+    container_name: graphrag-bench-vllm
+    ports:
+      - "8000:8000"
+    volumes:
+      - huggingface-cache:/root/.cache/huggingface
+    environment:
+      - HUGGING_FACE_HUB_TOKEN=${HF_TOKEN:-}
+    command: >
+      --model ${MODEL:-meta-llama/Llama-3.1-8B-Instruct}
+      --max-model-len 4096
+      --enable-prefix-caching
+      --gpu-memory-utilization 0.90
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+volumes:
+  ollama-data:
+  huggingface-cache:
